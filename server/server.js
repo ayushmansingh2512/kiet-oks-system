@@ -7,6 +7,7 @@ import authRoutes from './routes/authRoutes.js';
 import studentRoutes from './routes/studentRoutes.js';
 import officialRoutes from './routes/officialRoutes.js';
 import oksRoutes from './routes/oksRoutes.js';
+import internalRoutes from './routes/internalRoutes.js';
 
 const app = express();
 
@@ -56,6 +57,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/student', studentRoutes);
 app.use('/api/official', officialRoutes);
 app.use('/api/oks', oksRoutes);
+app.use('/api/internal', internalRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ error: `Route not found: ${req.method} ${req.originalUrl}` });
