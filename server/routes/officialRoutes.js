@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { authMiddleware } from '../middleware/authMiddleware.js';
 import { requireRole } from '../middleware/roleGuard.js';
 import { createUploader } from '../middleware/uploadMiddleware.js';
+import { deleteFromAI, ingestToAI } from '../utils/aiClient.js';
 import DocumentMeta, { DOC_DEPARTMENTS, DOMAIN_TAGS } from '../models/DocumentMeta.js';
 import VoiceAgentConfig, { VOICE_TONES } from '../models/VoiceAgentConfig.js';
 import CallLog from '../models/CallLog.js';
@@ -68,6 +69,26 @@ router.post('/docs', officialUpload.single('file'), async (req, res, next) => {
       ingestionStatus: 'pending',
     });
 
+    try {
+      const aiRes = await ingestToAI({
+        source_id: doc._id.toString(),
+        title: doc.title,
+        scope: 'official_oks',
+        department: doc.department,
+        domain_tag: doc.domainTag,
+        owner_id: '',
+        file_path: doc.storagePath,
+      });
+      doc.ingestionStatus = 'ingested';
+      doc.chunkCount = aiRes.chunk_count || 0;
+      await doc.save();
+    } catch (aiErr) {
+      console.warn('Official doc AI ingest skipped/failed:', aiErr.message);
+      doc.ingestionStatus = 'failed';
+      doc.errorMessage = aiErr.message;
+      await doc.save();
+    }
+
     await doc.populate('uploadedBy', 'name email role department');
     return res.status(201).json({ doc });
   } catch (err) {
@@ -94,6 +115,7 @@ router.delete('/docs/:id', async (req, res, next) => {
     if (doc.storagePath && fs.existsSync(doc.storagePath)) {
       fs.unlinkSync(doc.storagePath);
     }
+    await deleteFromAI(doc._id.toString());
 
     return res.status(200).json({ deletedId: doc._id });
   } catch (err) {

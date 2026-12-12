@@ -3,6 +3,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { authMiddleware } from '../middleware/authMiddleware.js';
 import { createUploader } from '../middleware/uploadMiddleware.js';
+import { deleteFromAI, ingestToAI } from '../utils/aiClient.js';
 import WorkspaceItem from '../models/WorkspaceItem.js';
 import CommunityPost from '../models/CommunityPost.js';
 import DocumentMeta from '../models/DocumentMeta.js';
@@ -163,6 +164,24 @@ router.post('/posts', async (req, res, next) => {
         : [],
     });
 
+    try {
+      await ingestToAI({
+        source_id: post._id.toString(),
+        title: post.title,
+        scope: 'student_post',
+        department: post.department === 'General' ? 'ALL' : post.department,
+        domain_tag: post.domainTag,
+        owner_id: req.user._id.toString(),
+        text: `${post.title}\n\n${post.content}`,
+      });
+      post.ingestionStatus = 'ingested';
+      await post.save();
+    } catch (aiErr) {
+      console.warn('CommunityPost AI ingest skipped/failed:', aiErr.message);
+      post.ingestionStatus = 'failed';
+      await post.save();
+    }
+
     await post.populate('author', 'name email department role');
     return res.status(201).json({ post });
   } catch (err) {
@@ -189,6 +208,7 @@ router.delete('/posts/:id', async (req, res, next) => {
     }
 
     await post.deleteOne();
+    await deleteFromAI(post._id.toString());
     return res.status(200).json({ deletedId: post._id });
   } catch (err) {
     return next(err);
@@ -238,6 +258,26 @@ router.post('/files', personalUpload.single('file'), async (req, res, next) => {
       ingestionStatus: 'pending',
     });
 
+    try {
+      const aiRes = await ingestToAI({
+        source_id: doc._id.toString(),
+        title: doc.title,
+        scope: 'student_personal',
+        department: doc.department,
+        domain_tag: 'personal',
+        owner_id: req.user._id.toString(),
+        file_path: doc.storagePath,
+      });
+      doc.ingestionStatus = 'ingested';
+      doc.chunkCount = aiRes.chunk_count || 0;
+      await doc.save();
+    } catch (aiErr) {
+      console.warn('Personal file AI ingest skipped/failed:', aiErr.message);
+      doc.ingestionStatus = 'failed';
+      doc.errorMessage = aiErr.message;
+      await doc.save();
+    }
+
     return res.status(201).json({ file: doc });
   } catch (err) {
     return next(err);
@@ -264,6 +304,7 @@ router.delete('/files/:id', async (req, res, next) => {
     if (doc.storagePath && fs.existsSync(doc.storagePath)) {
       fs.unlinkSync(doc.storagePath);
     }
+    await deleteFromAI(doc._id.toString());
 
     return res.status(200).json({ deletedId: doc._id });
   } catch (err) {
