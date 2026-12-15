@@ -233,6 +233,34 @@ router.get('/files', async (req, res, next) => {
   }
 });
 
+// GET /api/student/files/:id/content
+router.get('/files/:id/content', async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid file ID.' });
+    }
+
+    const doc = await DocumentMeta.findOne({
+      _id: req.params.id,
+      scope: 'student_personal',
+      uploadedBy: req.user._id,
+    });
+
+    if (!doc || !doc.storagePath || !fs.existsSync(doc.storagePath)) {
+      return res.status(404).json({ error: 'Personal file not found on disk.' });
+    }
+
+    res.setHeader('Content-Type', doc.mimeType || 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${encodeURIComponent(doc.originalName || doc.title)}"`
+    );
+    return fs.createReadStream(doc.storagePath).pipe(res);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 // POST /api/student/files
 router.post('/files', personalUpload.single('file'), async (req, res, next) => {
   try {

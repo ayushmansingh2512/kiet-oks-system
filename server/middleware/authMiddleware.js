@@ -24,6 +24,10 @@ export async function authMiddleware(req, res, next) {
       return res.status(403).json({ error: 'Account is deactivated. Contact an administrator.' });
     }
 
+    if (user.isVerified === false) {
+      return res.status(403).json({ error: 'Account is pending Role Admin verification.' });
+    }
+
     req.user = user;
     return next();
   } catch (err) {

@@ -44,6 +44,33 @@ router.get('/docs', async (req, res, next) => {
   }
 });
 
+// GET /api/official/docs/:id/content
+router.get('/docs/:id/content', async (req, res, next) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid document ID.' });
+    }
+
+    const doc = await DocumentMeta.findOne({
+      _id: req.params.id,
+      scope: 'official_oks',
+    });
+
+    if (!doc || !doc.storagePath || !fs.existsSync(doc.storagePath)) {
+      return res.status(404).json({ error: 'Official document not found on disk.' });
+    }
+
+    res.setHeader('Content-Type', doc.mimeType || 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${encodeURIComponent(doc.originalName || doc.title)}"`
+    );
+    return fs.createReadStream(doc.storagePath).pipe(res);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 // POST /api/official/docs
 router.post('/docs', officialUpload.single('file'), async (req, res, next) => {
   try {
@@ -103,7 +130,7 @@ router.delete('/docs/:id', async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid document ID.' });
     }
 
-    const doc = await DocumentMeta.findOneAndDelete({
+    const doc = await DocumentMeta.findOne({
       _id: req.params.id,
       scope: 'official_oks',
     });
@@ -111,6 +138,16 @@ router.delete('/docs/:id', async (req, res, next) => {
     if (!doc) {
       return res.status(404).json({ error: 'Official document not found.' });
     }
+
+    const isCreator = doc.uploadedBy?.toString() === req.user._id.toString();
+    const isAdmin = req.user.role === 'admin';
+    if (!isCreator && !isAdmin) {
+      return res.status(403).json({
+        error: 'Forbidden: only an admin or the document creator can delete this document.',
+      });
+    }
+
+    await doc.deleteOne();
 
     if (doc.storagePath && fs.existsSync(doc.storagePath)) {
       fs.unlinkSync(doc.storagePath);

@@ -22,11 +22,24 @@ function getAllowedDomain() {
   return (process.env.ALLOWED_DOMAIN || 'kiet.edu').toLowerCase().trim();
 }
 
-function isAllowedEmail(email) {
-  if (typeof email !== 'string') return false;
+function getEmailDomain(email) {
+  if (typeof email !== 'string') return '';
   const normalized = email.trim().toLowerCase();
   const parts = normalized.split('@');
-  return parts.length === 2 && parts[0].length > 0 && parts[1] === getAllowedDomain();
+  if (parts.length !== 2 || !parts[0]) return '';
+  return parts[1];
+}
+
+function isKietEmail(email) {
+  return getEmailDomain(email) === getAllowedDomain();
+}
+
+function isGmailEmail(email) {
+  return getEmailDomain(email) === 'gmail.com';
+}
+
+function isPermittedDomain(email) {
+  return isKietEmail(email) || isGmailEmail(email);
 }
 
 function signToken(user) {
@@ -66,9 +79,9 @@ router.post('/google', authLimiter, async (req, res, next) => {
     }
 
     const email = payload.email.trim().toLowerCase();
-    if (!isAllowedEmail(email)) {
+    if (!isPermittedDomain(email)) {
       return res.status(403).json({
-        error: `Access restricted to @${getAllowedDomain()} email addresses.`,
+        error: `Access restricted to @${getAllowedDomain()} or Role-Admin-verified @gmail.com addresses.`,
       });
     }
 
@@ -82,6 +95,7 @@ router.post('/google', authLimiter, async (req, res, next) => {
         authProvider: 'google',
         role: 'student',
         department: 'General',
+        isVerified: isKietEmail(email),
         lastLoginAt: new Date(),
       });
     } else {
@@ -92,6 +106,13 @@ router.post('/google', authLimiter, async (req, res, next) => {
       if (!user.avatar && payload.picture) user.avatar = payload.picture;
       user.lastLoginAt = new Date();
       await user.save();
+    }
+
+    if (user.isVerified === false) {
+      return res.status(403).json({
+        error:
+          'Your @gmail.com account has been registered and is pending verification by Role Admin (/role-admin).',
+      });
     }
 
     const token = signToken(user);
@@ -117,9 +138,9 @@ router.post('/register', authLimiter, async (req, res, next) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    if (!isAllowedEmail(normalizedEmail)) {
+    if (!isPermittedDomain(normalizedEmail)) {
       return res.status(403).json({
-        error: `Registration restricted to @${getAllowedDomain()} email addresses.`,
+        error: `Registration restricted to @${getAllowedDomain()} or Role-Admin-verified @gmail.com addresses.`,
       });
     }
 
@@ -130,6 +151,7 @@ router.post('/register', authLimiter, async (req, res, next) => {
 
     const chosenDepartment = DEPARTMENTS.includes(department) ? department : 'General';
     const passwordHash = await bcrypt.hash(password, 12);
+    const autoVerified = isKietEmail(normalizedEmail);
 
     const user = await User.create({
       name: name.trim(),
@@ -138,8 +160,18 @@ router.post('/register', authLimiter, async (req, res, next) => {
       authProvider: 'local',
       role: 'student',
       department: chosenDepartment,
+      isVerified: autoVerified,
       lastLoginAt: new Date(),
     });
+
+    if (!autoVerified) {
+      return res.status(201).json({
+        pendingVerification: true,
+        message:
+          'Account created! Your @gmail.com account must be verified by Role Admin (/role-admin) before you can sign in.',
+        user,
+      });
+    }
 
     const token = signToken(user);
     return res.status(201).json({ token, user });
@@ -158,9 +190,9 @@ router.post('/login', authLimiter, async (req, res, next) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    if (!isAllowedEmail(normalizedEmail)) {
+    if (!isPermittedDomain(normalizedEmail)) {
       return res.status(403).json({
-        error: `Access restricted to @${getAllowedDomain()} email addresses.`,
+        error: `Access restricted to @${getAllowedDomain()} or Role-Admin-verified @gmail.com addresses.`,
       });
     }
 
@@ -182,6 +214,13 @@ router.post('/login', authLimiter, async (req, res, next) => {
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
       return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    if (user.isVerified === false) {
+      return res.status(403).json({
+        error:
+          'Your @gmail.com account is pending verification by Role Admin (/role-admin).',
+      });
     }
 
     user.lastLoginAt = new Date();

@@ -14,7 +14,7 @@ const communityPostSchema = new mongoose.Schema(
       required: true,
       trim: true,
       minlength: 10,
-      maxlength: 5000,
+      maxlength: 6000,
     },
     author: {
       type: mongoose.Schema.Types.ObjectId,

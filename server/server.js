@@ -8,6 +8,7 @@ import studentRoutes from './routes/studentRoutes.js';
 import officialRoutes from './routes/officialRoutes.js';
 import oksRoutes from './routes/oksRoutes.js';
 import internalRoutes from './routes/internalRoutes.js';
+import adminPanelRoutes from './routes/adminPanelRoutes.js';
 
 const app = express();
 
@@ -58,6 +59,7 @@ app.use('/api/student', studentRoutes);
 app.use('/api/official', officialRoutes);
 app.use('/api/oks', oksRoutes);
 app.use('/api/internal', internalRoutes);
+app.use('/api/admin-panel', adminPanelRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ error: `Route not found: ${req.method} ${req.originalUrl}` });
@@ -68,6 +70,9 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ error: 'Invalid JSON payload' });
   }
   if (err?.name === 'MulterError') {
+    return res.status(400).json({ error: err.message });
+  }
+  if (err?.name === 'ValidationError') {
     return res.status(400).json({ error: err.message });
   }
   console.error('Unhandled server error:', err);

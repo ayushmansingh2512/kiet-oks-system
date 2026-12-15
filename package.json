@@ -1,6 +1,6 @@
 {
   "name":"kiet-oks-admissions",
-  "private": true, // prevent accidental pubishing to the public npm registory
+  "private": true,
   "script" : {
      "dev":"concurrently\"num run dev:server\" \"npm run dev:client\"",
      "dev:server":"cd server && npm run dev",
